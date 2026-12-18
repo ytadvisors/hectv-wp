@@ -637,7 +637,26 @@ function hectv_public_media_rewrite_rest_content( $response ) {
 add_filter( 'wp_get_attachment_url', 'hectv_staging_media_fallback_url', 20, 2 );
 add_filter( 'wp_get_attachment_image_src', 'hectv_staging_media_fallback_image_src', 120, 4 );
 add_filter( 'content_edit_pre', 'hectv_public_media_prepare_editor_content', 20, 1 );
-add_filter( 'content_save_pre', 'hectv_public_media_prepare_editor_content', 20, 1 );
+/**
+ * Unslash content_save_pre before running Gutenberg image block normalization.
+ *
+ * WordPress passes slashed strings to content_save_pre, which prevents
+ * json_decode() and HTML attribute matchers from repairing saved image blocks.
+ *
+ * @param mixed $content Slashed post content.
+ * @return mixed
+ */
+function hectv_public_media_prepare_editor_content_slashed( $content ) {
+	if ( ! is_string( $content ) || $content === '' ) {
+		return $content;
+	}
+
+	$unslashed = function_exists( 'wp_unslash' ) ? wp_unslash( $content ) : stripslashes( $content );
+	$prepared  = hectv_public_media_prepare_editor_content( $unslashed );
+	return function_exists( 'wp_slash' ) ? wp_slash( $prepared ) : addslashes( $prepared );
+}
+
+add_filter( 'content_save_pre', 'hectv_public_media_prepare_editor_content_slashed', 20, 1 );
 add_filter( 'the_content', 'hectv_public_media_rewrite_content', 20, 1 );
 add_filter( 'rest_prepare_post', 'hectv_public_media_rewrite_rest_content', 20, 3 );
 add_filter( 'rest_prepare_page', 'hectv_public_media_rewrite_rest_content', 20, 3 );
