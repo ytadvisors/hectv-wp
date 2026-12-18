@@ -22,7 +22,7 @@ class HECTV_Live_Videos extends HECTV_Routes  implements HECTV_Custom_Post_Inter
     }
 
     function get_live_video(){
-        $date_now = date("Y-m-d H:i:s");
+        $date_now = function_exists("current_time") ? current_time("mysql") : gmdate("Y-m-d H:i:s");
         $posts = get_posts(
             array(
                 'post_type'         => $this->post_type,
