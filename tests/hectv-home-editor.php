@@ -11,7 +11,8 @@ $actions = array();
 $inline_scripts = array();
 $script_registry = (object) array(
 	'registered' => array(
-		'acf-input' => (object) array( 'deps' => array( 'jquery' ) ),
+		'acf-input'    => (object) array( 'deps' => array( 'jquery' ) ),
+		'wp-edit-post' => (object) array( 'deps' => array( 'wp-data' ) ),
 	),
 );
 
@@ -63,7 +64,7 @@ require dirname( __DIR__ ) . '/wp-content/mu-plugins/hectv-cms-fields/editor.php
 
 expect_same( array(), $filters, 'The compatibility fix should not change the configured editor.' );
 
-expect_same( 1, count( $actions['admin_enqueue_scripts'] ), 'Exactly one Home editor asset bridge should register.' );
+expect_same( 2, count( $actions['admin_enqueue_scripts'] ), 'ACF hook bridge and Meta Boxes drawer default should both register.' );
 $asset_registration = $actions['admin_enqueue_scripts'][0];
 expect_same( 100, $asset_registration['priority'], 'The ACF bridge should run after plugins enqueue their scripts.' );
 
@@ -95,5 +96,19 @@ expect_same( 'after', $inline_scripts[1]['position'], 'The ACF bridge should ins
 expect_same( true, strpos( $inline_scripts[1]['data'], "typeof legacyHooks.storage !== 'function'" ) !== false, 'The bridge should identify ACF 5.6.9\'s private hook manager.' );
 expect_same( true, strpos( $inline_scripts[1]['data'], 'acf.add_action' ) !== false, 'The bridge should keep later ACF actions on the private registry.' );
 expect_same( true, strpos( $inline_scripts[1]['data'], 'window.wp.hooks = coreHooks' ) !== false, 'The bridge should restore WordPress\'s modern global hooks.' );
+
+$drawer_registration = $actions['admin_enqueue_scripts'][1];
+expect_same( 110, $drawer_registration['priority'], 'The Meta Boxes drawer default should run after editor scripts register.' );
+$drawer = $drawer_registration['callback'];
+
+$inline_scripts = array();
+$drawer( 'edit.php' );
+expect_same( array(), $inline_scripts, 'Non-editor screens should not attach the Meta Boxes drawer default.' );
+
+$drawer( 'post.php' );
+expect_same( 1, count( $inline_scripts ), 'Post/event editor screens should attach the Meta Boxes drawer default.' );
+expect_same( 'wp-edit-post', $inline_scripts[0]['handle'], 'Meta Boxes drawer default should attach to wp-edit-post.' );
+expect_same( true, strpos( $inline_scripts[0]['data'], "setDefaults('core/edit-post'" ) !== false, 'Meta Boxes drawer default should use core/preferences setDefaults so user overrides are respected.' );
+expect_same( true, strpos( $inline_scripts[0]['data'], 'metaBoxesMainIsOpen: true' ) !== false, 'Meta Boxes drawer default should open the pane by default.' );
 
 echo "HEC Home editor contract passed.\n";

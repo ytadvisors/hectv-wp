@@ -122,3 +122,50 @@ JS,
 }
 
 add_action( 'admin_enqueue_scripts', 'hectv_cms_bridge_legacy_acf_hooks', 100 );
+/**
+ * Default the Gutenberg split-view Meta Boxes drawer to open on post editors.
+ *
+ * WordPress 6.7+/7.x collapses the bottom Meta Boxes pane by default, which
+ * hides Post Details and Event Details behind a thin footer bar until toggled.
+ * Using core/preferences setDefaults() opens the pane at a balanced split
+ * height only when the user has not saved their own preference.
+ *
+ * @param string $hook_suffix Current admin page hook.
+ * @return void
+ */
+function hectv_cms_default_open_metabox_drawer( $hook_suffix ) {
+	if ( ! in_array( $hook_suffix, array( 'post.php', 'post-new.php' ), true ) ) {
+		return;
+	}
+
+	$scripts = wp_scripts();
+	if ( empty( $scripts->registered['wp-edit-post'] ) ) {
+		return;
+	}
+
+	wp_add_inline_script(
+		'wp-edit-post',
+		<<<'JS'
+(function (window) {
+	'use strict';
+	var wp = window.wp;
+	if (!wp || !wp.domReady || !wp.data) {
+		return;
+	}
+	wp.domReady(function () {
+		var dispatch = wp.data.dispatch && wp.data.dispatch('core/preferences');
+		if (!dispatch || typeof dispatch.setDefaults !== 'function') {
+			return;
+		}
+		dispatch.setDefaults('core/edit-post', {
+			metaBoxesMainIsOpen: true,
+			metaBoxesMainOpenHeight: 420
+		});
+	});
+}(window));
+JS,
+		'after'
+	);
+}
+
+add_action( 'admin_enqueue_scripts', 'hectv_cms_default_open_metabox_drawer', 110 );
