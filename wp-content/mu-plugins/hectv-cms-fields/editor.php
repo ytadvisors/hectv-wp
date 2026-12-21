@@ -21,16 +21,15 @@ define( 'HECTV_HOME_PAGE_ID', 31155 );
  *
  * Loading core's wp-hooks first lets us capture both registries around the ACF
  * script. ACF continues to use its private registry while WordPress retains its
- * own global registry. Scope this bridge to the Home editor so unrelated admin
- * screens keep their existing script graph.
+ * own global registry. Scope this bridge to post edit/new screens (post.php and post-new.php) so
+ * WordPress 6.6+/7.x core hooks (including applyFiltersAsync) are never
+ * clobbered by legacy ACF 5.6.9 while unrelated admin screens stay untouched.
  *
  * @param string $hook_suffix Current admin page hook.
  * @return void
  */
 function hectv_cms_bridge_legacy_acf_hooks( $hook_suffix ) {
-	$post_id = isset( $_GET['post'] ) ? absint( wp_unslash( $_GET['post'] ) ) : 0;
-
-	if ( $hook_suffix !== 'post.php' || $post_id !== HECTV_HOME_PAGE_ID ) {
+	if ( ! in_array( $hook_suffix, array( 'post.php', 'post-new.php' ), true ) ) {
 		return;
 	}
 

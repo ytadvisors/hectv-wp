@@ -68,15 +68,24 @@ $asset_registration = $actions['admin_enqueue_scripts'][0];
 expect_same( 100, $asset_registration['priority'], 'The ACF bridge should run after plugins enqueue their scripts.' );
 
 $bridge = $asset_registration['callback'];
+$bridge( 'edit.php' );
+expect_same( array(), $inline_scripts, 'Non-editor admin list screens should not receive the legacy ACF bridge.' );
+expect_same( array( 'jquery' ), $script_registry->registered['acf-input']->deps, 'Non-editor screens should keep the original ACF script graph.' );
+
+$bridge( 'post-new.php' );
+expect_same( array( 'jquery', 'wp-hooks' ), $script_registry->registered['acf-input']->deps, 'New post editor should load WordPress hooks before legacy ACF.' );
+expect_same( 2, count( $inline_scripts ), 'New post editor should capture and restore the two hook registries around ACF.' );
+
+$inline_scripts = array();
+$script_registry->registered['acf-input']->deps = array( 'jquery' );
 $_GET['post'] = '32623';
 $bridge( 'post.php' );
-expect_same( array(), $inline_scripts, 'Other pages should not receive the legacy ACF bridge.' );
-expect_same( array( 'jquery' ), $script_registry->registered['acf-input']->deps, 'Other pages should keep the original ACF script graph.' );
+expect_same( array( 'jquery', 'wp-hooks' ), $script_registry->registered['acf-input']->deps, 'Any post/page edit screen should load WordPress hooks before legacy ACF.' );
+expect_same( 2, count( $inline_scripts ), 'Any post/page edit screen should capture and restore hooks around ACF.' );
 
+$inline_scripts = array();
+$script_registry->registered['acf-input']->deps = array( 'jquery' );
 $_GET['post'] = (string) HECTV_HOME_PAGE_ID;
-$bridge( 'post-new.php' );
-expect_same( array(), $inline_scripts, 'Non-edit admin screens should not receive the legacy ACF bridge.' );
-
 $bridge( 'post.php' );
 expect_same( array( 'jquery', 'wp-hooks' ), $script_registry->registered['acf-input']->deps, 'Home should load WordPress hooks before legacy ACF.' );
 expect_same( 2, count( $inline_scripts ), 'Home should capture and restore the two hook registries around ACF.' );
