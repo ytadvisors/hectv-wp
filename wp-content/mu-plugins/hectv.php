@@ -9,7 +9,7 @@
  * License: GPLv2
 */
 
-date_default_timezone_set ( "America/Chicago" );
+// Keep PHP default timezone at UTC as required by WordPress core so scheduled posts (post_date_gmt / wp-cron) fire on time.
 
 //if($_SERVER['WP_DEBUG'] == 1)
 //    Inpsyde\Wonolog\bootstrap();
