@@ -52,6 +52,50 @@ function hectv_ad_selectable_labels()
  * @param mixed $url
  * @return string|null
  */
+/**
+ * Whether first-party headless ad tracking is explicitly enabled (defaults OFF; #3153 c36946 Amendment 5).
+ *
+ * @return bool
+ */
+function hectv_ad_tracking_enabled()
+{
+    if (defined('HECTV_AD_TRACKING_ENABLED') && HECTV_AD_TRACKING_ENABLED) {
+        return true;
+    }
+    if (getenv('HECTV_AD_TRACKING_ENABLED') === '1') {
+        return true;
+    }
+    if (function_exists('get_option') && get_option('hectv_ad_tracking_enabled') === '1') {
+        return true;
+    }
+    return false;
+}
+
+/**
+ * Issue a signed Advanced Ads Tracking 4.0 slot token encoded as "<adId>:<placementId>:<token>".
+ * Returns null whenever tracking is disabled or the Tracking add-on is inactive.
+ *
+ * @param int $adId
+ * @param int $placementId
+ * @return string|null
+ */
+function hectv_build_ad_impression_id($adId, $placementId)
+{
+    if (!hectv_ad_tracking_enabled()) {
+        return null;
+    }
+    $adId = (int) $adId;
+    $placementId = max(0, (int) $placementId);
+    if ($adId <= 0 || !class_exists('\\AdvancedAds\\Tracking\\Token')) {
+        return null;
+    }
+    $token = \AdvancedAds\Tracking\Token::create($adId, $placementId);
+    if (!is_string($token) || trim($token) === '') {
+        return null;
+    }
+    return $adId . ':' . $placementId . ':' . trim($token);
+}
+
 function hectv_ad_validate_http_url($url)
 {
     if (!is_string($url)) {
@@ -272,8 +316,11 @@ function hectv_fetch_advanced_ads_creative_for_slot($slot, $slug)
         'alt'             => $alt,
         'targetUrl'       => $targetUrl,
         'label'           => $label,
-        'trackingEnabled' => false,
-        'impressionId'    => null,
+        'trackingEnabled' => hectv_ad_tracking_enabled(),
+        'impressionId'    => hectv_build_ad_impression_id(
+            $adId,
+            method_exists($placement, 'get_id') ? (int) $placement->get_id() : 0
+        ),
     ];
 }
 
@@ -430,4 +477,485 @@ if (function_exists('add_action')) {
     add_action('graphql_register_types', 'hectv_register_ad_placements_graphql');
     add_action('add_meta_boxes', 'hectv_register_ad_disclosure_meta_box');
     add_action('save_post_advanced_ads', 'hectv_save_ad_disclosure_meta_box');
+}
+/**
+ * Global and per-post blog/video ad placement & disable controls (#2017, #3153).
+ *
+ * Global option: `hectv_ad_blog_placement_defaults` => ['unit' => 'percent'|'inches', 'value' => float]
+ * Per-post meta:
+ *   - `_hec_ad_disable_post`    ('1'|'0')  — synced with Advanced Ads `_advads_ad_settings['disable_ads']`
+ *   - `_hec_ad_disable_sidebar` ('1'|'0')  — optional per-post sidebar suppression
+ *   - `_hec_ad_position_mode`   ('default'|'custom')
+ *   - `_hec_ad_position_unit`   ('percent'|'inches')
+ *   - `_hec_ad_position_value`  (numeric string)
+ */
+if (!defined('HECTV_AD_BLOG_DEFAULTS_OPTION')) {
+    define('HECTV_AD_BLOG_DEFAULTS_OPTION', 'hectv_ad_blog_placement_defaults');
+}
+if (!defined('HECTV_AD_META_DISABLE_POST')) {
+    define('HECTV_AD_META_DISABLE_POST', '_hec_ad_disable_post');
+}
+if (!defined('HECTV_AD_META_DISABLE_SIDEBAR')) {
+    define('HECTV_AD_META_DISABLE_SIDEBAR', '_hec_ad_disable_sidebar');
+}
+if (!defined('HECTV_AD_META_POS_MODE')) {
+    define('HECTV_AD_META_POS_MODE', '_hec_ad_position_mode');
+}
+if (!defined('HECTV_AD_META_POS_UNIT')) {
+    define('HECTV_AD_META_POS_UNIT', '_hec_ad_position_unit');
+}
+if (!defined('HECTV_AD_META_POS_VALUE')) {
+    define('HECTV_AD_META_POS_VALUE', '_hec_ad_position_value');
+}
+
+/**
+ * Normalize unit ('percent' | 'inches') and clamp value into safe bounds.
+ *
+ * @param mixed $unit
+ * @param mixed $value
+ * @return array{unit: string, value: float}
+ */
+function hectv_ad_normalize_position($unit, $value)
+{
+    $normUnit = ($unit === 'inches') ? 'inches' : 'percent';
+    if (!is_numeric($value)) {
+        $normValue = ($normUnit === 'inches') ? 2.0 : 33.0;
+    } else {
+        $f = (float) $value;
+        if ($normUnit === 'inches') {
+            $normValue = round(max(0.0, min(12.0, $f)) * 2.0) / 2.0;
+        } else {
+            $normValue = (float) round(max(0.0, min(100.0, $f)));
+        }
+    }
+    return [
+        'unit'  => $normUnit,
+        'value' => $normValue,
+    ];
+}
+
+/**
+ * Read global blog ad placement defaults (defaults to 33% down).
+ *
+ * @return array{unit: string, value: float}
+ */
+function hectv_ad_get_global_blog_placement()
+{
+    $saved = function_exists('get_option') ? get_option(HECTV_AD_BLOG_DEFAULTS_OPTION, null) : null;
+    if (!is_array($saved)) {
+        return ['unit' => 'percent', 'value' => 33.0];
+    }
+    return hectv_ad_normalize_position($saved['unit'] ?? 'percent', $saved['value'] ?? 33.0);
+}
+
+/**
+ * Pure resolver for effective post ad settings from raw global + per-post values.
+ *
+ * @param array<string, mixed>      $globalDefaults
+ * @param array<string, mixed>|null $postMeta
+ * @return array<string, mixed>
+ */
+function hectv_ad_resolve_post_settings_from_raw($globalDefaults, $postMeta = null)
+{
+    $global = hectv_ad_normalize_position(
+        is_array($globalDefaults) ? ($globalDefaults['unit'] ?? 'percent') : 'percent',
+        is_array($globalDefaults) ? ($globalDefaults['value'] ?? 33.0) : 33.0
+    );
+
+    if (!is_array($postMeta)) {
+        return [
+            'disablePostAd'    => false,
+            'disableSidebarAd' => false,
+            'positionMode'     => 'default',
+            'positionUnit'     => $global['unit'],
+            'positionValue'    => $global['value'],
+        ];
+    }
+
+    $advadsDisable = false;
+    if (isset($postMeta['_advads_ad_settings']) && is_array($postMeta['_advads_ad_settings'])) {
+        $advadsDisable = !empty($postMeta['_advads_ad_settings']['disable_ads']);
+    }
+    $hecDisablePost = !empty($postMeta[HECTV_AD_META_DISABLE_POST]) && $postMeta[HECTV_AD_META_DISABLE_POST] !== '0';
+    $disableSidebar = !empty($postMeta[HECTV_AD_META_DISABLE_SIDEBAR]) && $postMeta[HECTV_AD_META_DISABLE_SIDEBAR] !== '0';
+
+    $mode = (($postMeta[HECTV_AD_META_POS_MODE] ?? 'default') === 'custom') ? 'custom' : 'default';
+    if ($mode === 'custom') {
+        $effective = hectv_ad_normalize_position(
+            $postMeta[HECTV_AD_META_POS_UNIT] ?? $global['unit'],
+            $postMeta[HECTV_AD_META_POS_VALUE] ?? $global['value']
+        );
+    } else {
+        $effective = $global;
+    }
+
+    return [
+        'disablePostAd'    => ($advadsDisable || $hecDisablePost),
+        'disableSidebarAd' => $disableSidebar,
+        'positionMode'     => $mode,
+        'positionUnit'     => $effective['unit'],
+        'positionValue'    => $effective['value'],
+    ];
+}
+
+/**
+ * Resolve effective ad settings for a WordPress post by slug (or global defaults if slug not found).
+ *
+ * @param string|null $slug
+ * @return array<string, mixed>
+ */
+function hectv_ad_resolve_post_settings_by_slug($slug = null)
+{
+    $global = hectv_ad_get_global_blog_placement();
+    $cleanSlug = is_string($slug) ? trim($slug) : '';
+    if ($cleanSlug === '' || !function_exists('get_page_by_path')) {
+        return hectv_ad_resolve_post_settings_from_raw($global, null);
+    }
+
+    $post = get_page_by_path($cleanSlug, OBJECT, ['post', 'video', 'livevideos']);
+    if (!$post || !isset($post->ID)) {
+        return hectv_ad_resolve_post_settings_from_raw($global, null);
+    }
+
+    $pid = (int) $post->ID;
+    $advads = get_post_meta($pid, '_advads_ad_settings', true);
+    $meta = [
+        '_advads_ad_settings'         => is_array($advads) ? $advads : [],
+        HECTV_AD_META_DISABLE_POST    => get_post_meta($pid, HECTV_AD_META_DISABLE_POST, true),
+        HECTV_AD_META_DISABLE_SIDEBAR => get_post_meta($pid, HECTV_AD_META_DISABLE_SIDEBAR, true),
+        HECTV_AD_META_POS_MODE        => get_post_meta($pid, HECTV_AD_META_POS_MODE, true),
+        HECTV_AD_META_POS_UNIT        => get_post_meta($pid, HECTV_AD_META_POS_UNIT, true),
+        HECTV_AD_META_POS_VALUE       => get_post_meta($pid, HECTV_AD_META_POS_VALUE, true),
+    ];
+
+    return hectv_ad_resolve_post_settings_from_raw($global, $meta);
+}
+
+/**
+ * Register WPGraphQL type + RootQuery.postAdSettings(slug).
+ */
+function hectv_register_post_ad_settings_graphql()
+{
+    if (!function_exists('register_graphql_object_type') || !function_exists('register_graphql_field')) {
+        return;
+    }
+
+    register_graphql_object_type('PostAdSettings', [
+        'description' => 'Global default and per-post ad placement & disable settings for HEC Media blogs and videos.',
+        'fields'      => [
+            'disablePostAd' => [
+                'type'        => ['non_null' => 'Boolean'],
+                'description' => 'True when in-post / under-video ad is disabled on this post.',
+            ],
+            'disableSidebarAd' => [
+                'type'        => ['non_null' => 'Boolean'],
+                'description' => 'True when the right-hand sidebar ad is also hidden on this post.',
+            ],
+            'positionMode' => [
+                'type'        => ['non_null' => 'String'],
+                'description' => 'Either "default" (global blog default) or "custom" (per-post override).',
+            ],
+            'positionUnit' => [
+                'type'        => ['non_null' => 'String'],
+                'description' => 'Effective blog ad placement unit: "percent" or "inches".',
+            ],
+            'positionValue' => [
+                'type'        => ['non_null' => 'Float'],
+                'description' => 'Effective blog ad placement value (0-100 for percent, 0-12 for inches).',
+            ],
+        ],
+    ]);
+
+    register_graphql_field('RootQuery', 'postAdSettings', [
+        'type'        => ['non_null' => 'PostAdSettings'],
+        'description' => 'Resolve global default and per-post ad placement / disable settings by post slug.',
+        'args'        => [
+            'slug' => [
+                'type'        => 'String',
+                'description' => 'Optional post slug; falls back to global blog ad defaults if omitted or not found.',
+            ],
+        ],
+        'resolve'     => function ($root, $args) {
+            return hectv_ad_resolve_post_settings_by_slug($args['slug'] ?? null);
+        },
+    ]);
+}
+
+/**
+ * Admin Settings page: Settings -> HEC Ad Placement (global default slider for blog posts).
+ */
+function hectv_register_ad_placement_settings_page()
+{
+    if (!function_exists('add_options_page')) {
+        return;
+    }
+    add_options_page(
+        'HEC Ad Placement Defaults',
+        'HEC Ad Placement',
+        'manage_options',
+        'hec-ad-placement',
+        'hectv_render_ad_placement_settings_page'
+    );
+}
+
+function hectv_render_ad_placement_settings_page()
+{
+    if (!current_user_can('manage_options')) {
+        return;
+    }
+    $savedNotice = false;
+    if (
+        isset($_POST['hectv_ad_global_nonce']) &&
+        wp_verify_nonce($_POST['hectv_ad_global_nonce'], 'hectv_ad_global_save')
+    ) {
+        $norm = hectv_ad_normalize_position(
+            $_POST['hectv_ad_global_unit'] ?? 'percent',
+            $_POST['hectv_ad_global_value'] ?? 33
+        );
+        update_option(HECTV_AD_BLOG_DEFAULTS_OPTION, $norm);
+        $savedNotice = true;
+    }
+    $current = hectv_ad_get_global_blog_placement();
+    $isInches = ($current['unit'] === 'inches');
+    $max = $isInches ? '12' : '100';
+    $step = $isInches ? '0.5' : '1';
+    $unitLabel = $isInches ? 'in' : '%';
+    ?>
+    <div class="wrap">
+        <h1>HEC Blog Ad Placement — Global Default</h1>
+        <?php if ($savedNotice) : ?>
+            <div class="notice notice-success is-dismissible"><p>Global blog ad placement saved.</p></div>
+        <?php endif; ?>
+        <p>Sets the default placement for ads on all <strong>Blog posts</strong> (video posts always display the ad directly under the video box). Editors can override this or turn ads off on any individual post.</p>
+        <form method="post" style="max-width:620px;background:#fff;padding:20px;border:1px solid #ccd0d4;border-radius:4px;">
+            <?php wp_nonce_field('hectv_ad_global_save', 'hectv_ad_global_nonce'); ?>
+            <p><strong>Measurement Unit</strong></p>
+            <p>
+                <label style="margin-right:18px;">
+                    <input type="radio" name="hectv_ad_global_unit" value="percent" <?php checked(!$isInches); ?> />
+                    Percentage of article (<code>%</code>)
+                </label>
+                <label>
+                    <input type="radio" name="hectv_ad_global_unit" value="inches" <?php checked($isInches); ?> />
+                    Distance from top of article (<code>inches</code>)
+                </label>
+            </p>
+            <p style="margin-top:16px;">
+                <strong>Default Position: <span id="hec-global-val-label"><?php echo esc_html($current['value'] . $unitLabel); ?></span></strong>
+            </p>
+            <div style="display:flex;align-items:center;gap:12px;">
+                <input type="range" id="hec-global-slider" min="0" max="<?php echo esc_attr($max); ?>" step="<?php echo esc_attr($step); ?>" value="<?php echo esc_attr($current['value']); ?>" style="flex:1;" />
+                <input type="number" id="hec-global-number" name="hectv_ad_global_value" min="0" max="<?php echo esc_attr($max); ?>" step="<?php echo esc_attr($step); ?>" value="<?php echo esc_attr($current['value']); ?>" style="width:80px;" />
+                <span id="hec-global-unit-suffix"><?php echo esc_html($unitLabel); ?></span>
+            </div>
+            <p class="description" id="hec-global-hint" style="margin-top:8px;"></p>
+            <p style="margin-top:16px;">
+                <button type="submit" class="button button-primary">Save Global Default</button>
+            </p>
+        </form>
+        <script>
+        (function(){
+            var radios = document.querySelectorAll('input[name="hectv_ad_global_unit"]');
+            var slider = document.getElementById('hec-global-slider');
+            var num = document.getElementById('hec-global-number');
+            var lbl = document.getElementById('hec-global-val-label');
+            var suf = document.getElementById('hec-global-unit-suffix');
+            var hint = document.getElementById('hec-global-hint');
+            function getUnit(){ var c = document.querySelector('input[name="hectv_ad_global_unit"]:checked'); return c ? c.value : 'percent'; }
+            function syncUI(val){
+                var u = getUnit();
+                var suffix = u === 'inches' ? ' in' : '%';
+                slider.value = val; num.value = val;
+                lbl.textContent = val + suffix; suf.textContent = suffix.trim();
+                hint.textContent = u === 'inches'
+                    ? 'Places the ad cleanly between paragraphs after about ' + val + ' inch(es) (~' + Math.round(val * 96) + 'px) of article content.'
+                    : 'Places the ad cleanly between paragraphs about ' + val + '% of the way down the blog post.';
+            }
+            radios.forEach(function(r){ r.addEventListener('change', function(){
+                var isIn = getUnit() === 'inches';
+                slider.max = isIn ? '12' : '100'; num.max = slider.max;
+                slider.step = isIn ? '0.5' : '1'; num.step = slider.step;
+                syncUI(isIn ? 2 : 33);
+            });});
+            slider.addEventListener('input', function(){ syncUI(slider.value); });
+            num.addEventListener('input', function(){ syncUI(num.value); });
+            syncUI(num.value);
+        })();
+        </script>
+    </div>
+    <?php
+}
+
+/**
+ * Per-post sidebar meta box on Posts: Disable ad + customizable Blog Ad Placement slider (% or inches).
+ */
+function hectv_register_post_ad_placement_meta_box()
+{
+    if (!function_exists('add_meta_box')) {
+        return;
+    }
+    add_meta_box(
+        'hectv_post_ad_placement',
+        'HEC Ad Placement',
+        'hectv_render_post_ad_placement_meta_box',
+        'post',
+        'side',
+        'high'
+    );
+}
+
+function hectv_render_post_ad_placement_meta_box($post)
+{
+    wp_nonce_field('hectv_post_ad_placement_save', 'hectv_post_ad_placement_nonce');
+    $global = hectv_ad_get_global_blog_placement();
+    $globalLabel = $global['value'] . ($global['unit'] === 'inches' ? ' in' : '%');
+
+    $advads = get_post_meta($post->ID, '_advads_ad_settings', true);
+    $advadsOff = is_array($advads) && !empty($advads['disable_ads']);
+    $hecOff = get_post_meta($post->ID, HECTV_AD_META_DISABLE_POST, true) === '1';
+    $disablePost = $advadsOff || $hecOff;
+    $disableSidebar = get_post_meta($post->ID, HECTV_AD_META_DISABLE_SIDEBAR, true) === '1';
+
+    $mode = get_post_meta($post->ID, HECTV_AD_META_POS_MODE, true);
+    $mode = ($mode === 'custom') ? 'custom' : 'default';
+    $unit = get_post_meta($post->ID, HECTV_AD_META_POS_UNIT, true);
+    $val = get_post_meta($post->ID, HECTV_AD_META_POS_VALUE, true);
+    $norm = hectv_ad_normalize_position($unit ?: $global['unit'], $val !== '' ? $val : $global['value']);
+    $isInches = ($norm['unit'] === 'inches');
+    $max = $isInches ? '12' : '100';
+    $step = $isInches ? '0.5' : '1';
+    $settingsUrl = function_exists('admin_url') ? admin_url('options-general.php?page=hec-ad-placement') : '';
+    ?>
+    <div id="hec-post-ad-box" style="font-size:12px;">
+        <p style="margin:0 0 8px;">
+            <label>
+                <input type="checkbox" name="hectv_ad_disable_post" value="1" <?php checked($disablePost); ?> />
+                <strong>Hide in-post / under-video ad</strong>
+            </label>
+        </p>
+        <p style="margin:0 0 12px;">
+            <label>
+                <input type="checkbox" name="hectv_ad_disable_sidebar" value="1" <?php checked($disableSidebar); ?> />
+                Also hide sidebar ad on this post
+            </label>
+        </p>
+        <hr style="margin:8px 0;" />
+        <p style="margin:0 0 6px;"><strong>Blog Ad Position</strong> <span style="color:#666;">(blogs only; videos stay under player)</span></p>
+        <p style="margin:0 0 4px;">
+            <label>
+                <input type="radio" name="hectv_ad_pos_mode" value="default" <?php checked($mode === 'default'); ?> />
+                Use global default (<?php echo esc_html($globalLabel); ?>)
+            </label>
+        </p>
+        <p style="margin:0 0 8px;">
+            <label>
+                <input type="radio" name="hectv_ad_pos_mode" value="custom" <?php checked($mode === 'custom'); ?> />
+                Custom position for this post
+            </label>
+        </p>
+        <div id="hec-post-custom-controls" style="<?php echo $mode === 'custom' ? '' : 'display:none;'; ?>padding:8px;background:#f6f7f7;border:1px solid #dcdcde;border-radius:3px;">
+            <p style="margin:0 0 6px;">
+                <label style="margin-right:12px;">
+                    <input type="radio" name="hectv_ad_pos_unit" value="percent" <?php checked(!$isInches); ?> />
+                    Percent (%)
+                </label>
+                <label>
+                    <input type="radio" name="hectv_ad_pos_unit" value="inches" <?php checked($isInches); ?> />
+                    Inches (in)
+                </label>
+            </p>
+            <div style="display:flex;align-items:center;gap:6px;">
+                <input type="range" id="hec-post-slider" min="0" max="<?php echo esc_attr($max); ?>" step="<?php echo esc_attr($step); ?>" value="<?php echo esc_attr($norm['value']); ?>" style="flex:1;min-width:0;" />
+                <input type="number" id="hec-post-number" name="hectv_ad_pos_value" min="0" max="<?php echo esc_attr($max); ?>" step="<?php echo esc_attr($step); ?>" value="<?php echo esc_attr($norm['value']); ?>" style="width:58px;" />
+                <span id="hec-post-unit-suffix"><?php echo esc_html($isInches ? 'in' : '%'); ?></span>
+            </div>
+            <p class="description" id="hec-post-hint" style="margin:6px 0 0;font-size:11px;"></p>
+        </div>
+        <p class="description" style="margin:8px 0 0;font-size:11px;">
+            Tip: Type <code>[hec_ad]</code> on its own line in a blog post to pin the ad to that exact spot.
+            <?php if ($settingsUrl) : ?>
+                <br /><a href="<?php echo esc_url($settingsUrl); ?>">Edit global default</a>
+            <?php endif; ?>
+        </p>
+    </div>
+    <script>
+    (function(){
+        var box = document.getElementById('hec-post-ad-box');
+        if (!box) return;
+        var modeRadios = box.querySelectorAll('input[name="hectv_ad_pos_mode"]');
+        var unitRadios = box.querySelectorAll('input[name="hectv_ad_pos_unit"]');
+        var wrap = document.getElementById('hec-post-custom-controls');
+        var slider = document.getElementById('hec-post-slider');
+        var num = document.getElementById('hec-post-number');
+        var suf = document.getElementById('hec-post-unit-suffix');
+        var hint = document.getElementById('hec-post-hint');
+        function getUnit(){ var c = box.querySelector('input[name="hectv_ad_pos_unit"]:checked'); return c ? c.value : 'percent'; }
+        function syncMode(){
+            var c = box.querySelector('input[name="hectv_ad_pos_mode"]:checked');
+            wrap.style.display = (c && c.value === 'custom') ? '' : 'none';
+        }
+        function syncVal(v){
+            var u = getUnit();
+            slider.value = v; num.value = v;
+            suf.textContent = u === 'inches' ? 'in' : '%';
+            hint.textContent = u === 'inches'
+                ? 'Snaps between paragraphs after ~' + v + ' in (~' + Math.round(v * 96) + 'px).'
+                : 'Snaps between paragraphs ~' + v + '% down the blog post.';
+        }
+        modeRadios.forEach(function(r){ r.addEventListener('change', syncMode); });
+        unitRadios.forEach(function(r){ r.addEventListener('change', function(){
+            var isIn = getUnit() === 'inches';
+            slider.max = isIn ? '12' : '100'; num.max = slider.max;
+            slider.step = isIn ? '0.5' : '1'; num.step = slider.step;
+            syncVal(isIn ? 2 : 33);
+        });});
+        slider.addEventListener('input', function(){ syncVal(slider.value); });
+        num.addEventListener('input', function(){ syncVal(num.value); });
+        syncMode(); syncVal(num.value);
+    })();
+    </script>
+    <?php
+}
+
+function hectv_save_post_ad_placement_meta_box($postId)
+{
+    if (!isset($_POST['hectv_post_ad_placement_nonce']) || !function_exists('wp_verify_nonce')) {
+        return;
+    }
+    if (!wp_verify_nonce($_POST['hectv_post_ad_placement_nonce'], 'hectv_post_ad_placement_save')) {
+        return;
+    }
+    if (function_exists('current_user_can') && !current_user_can('edit_post', $postId)) {
+        return;
+    }
+
+    $disablePost = !empty($_POST['hectv_ad_disable_post']) ? '1' : '0';
+    $disableSidebar = !empty($_POST['hectv_ad_disable_sidebar']) ? '1' : '0';
+    update_post_meta($postId, HECTV_AD_META_DISABLE_POST, $disablePost);
+    update_post_meta($postId, HECTV_AD_META_DISABLE_SIDEBAR, $disableSidebar);
+
+    // Keep Advanced Ads native _advads_ad_settings['disable_ads'] synced when our toggle changes.
+    $advads = get_post_meta($postId, '_advads_ad_settings', true);
+    if (!is_array($advads)) {
+        $advads = [];
+    }
+    $advads['disable_ads'] = ($disablePost === '1') ? 1 : 0;
+    update_post_meta($postId, '_advads_ad_settings', $advads);
+
+    $mode = (isset($_POST['hectv_ad_pos_mode']) && $_POST['hectv_ad_pos_mode'] === 'custom') ? 'custom' : 'default';
+    update_post_meta($postId, HECTV_AD_META_POS_MODE, $mode);
+
+    $norm = hectv_ad_normalize_position(
+        $_POST['hectv_ad_pos_unit'] ?? 'percent',
+        $_POST['hectv_ad_pos_value'] ?? 33
+    );
+    update_post_meta($postId, HECTV_AD_META_POS_UNIT, $norm['unit']);
+    update_post_meta($postId, HECTV_AD_META_POS_VALUE, (string) $norm['value']);
+}
+
+if (function_exists('add_action')) {
+    add_action('graphql_register_types', 'hectv_register_post_ad_settings_graphql');
+    add_action('admin_menu', 'hectv_register_ad_placement_settings_page');
+    add_action('add_meta_boxes', 'hectv_register_post_ad_placement_meta_box');
+    add_action('save_post_post', 'hectv_save_post_ad_placement_meta_box', 20);
 }

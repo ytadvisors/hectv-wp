@@ -30,7 +30,7 @@ function taxonomy_exists() {
 }
 
 $wp_post_types = array();
-foreach ( array( 'magazine', 'event', 'schedule', 'video' ) as $post_type ) {
+foreach ( array( 'magazine', 'event', 'schedule', 'livevideos' ) as $post_type ) {
 	$wp_post_types[ $post_type ] = (object) array(
 		'show_in_graphql'     => false,
 		'graphql_single_name' => null,
@@ -120,7 +120,7 @@ $expected = array(
 	'magazine' => array( 'Magazine', 'magazines' ),
 	'event'    => array( 'Event', 'events' ),
 	'schedule' => array( 'Schedule', 'schedules' ),
-	'video'    => array( 'Video', 'videos' ),
+	'livevideos'    => array( 'Video', 'videos' ),
 );
 
 foreach ( $expected as $post_type => $names ) {

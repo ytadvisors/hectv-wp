@@ -101,4 +101,42 @@ $muSrc = (string) file_get_contents(__DIR__ . '/../wp-content/mu-plugins/hectv-a
 assert_eq(preg_match('/[0-9a-f]{32}/i', $muSrc), 0, 'no hardcoded 32-hex license key in mu-plugin');
 assert_eq(strpos($muSrc, 'wp-admin'), false, 'no wp-admin URL in mu-plugin');
 
+// 11. Tracking stays default-off; impressionId passes through only when trackingEnabled is explicitly true
+assert_eq(hectv_ad_tracking_enabled(), false, 'tracking defaults to disabled');
+$trackedRes = hectv_normalize_ad_creative(array_merge($validBase, [
+    'trackingEnabled' => true,
+    'impressionId'    => '31177:31178:0123456789abcdef0123',
+]));
+assert_eq($trackedRes['impressionId'], '31177:31178:0123456789abcdef0123', 'impressionId emitted when trackingEnabled is true');
+
+// 12. Global + per-post blog ad placement normalization and disable precedence
+assert_eq(hectv_ad_normalize_position('percent', 33), ['unit' => 'percent', 'value' => 33.0], 'percent normalizes cleanly');
+assert_eq(hectv_ad_normalize_position('percent', 150), ['unit' => 'percent', 'value' => 100.0], 'percent clamps at 100');
+assert_eq(hectv_ad_normalize_position('inches', 2.4), ['unit' => 'inches', 'value' => 2.5], 'inches rounds to 0.5 steps');
+assert_eq(hectv_ad_normalize_position('inches', 20), ['unit' => 'inches', 'value' => 12.0], 'inches clamps at 12');
+
+$defaultResolved = hectv_ad_resolve_post_settings_from_raw(['unit' => 'percent', 'value' => 33], null);
+assert_eq($defaultResolved, [
+    'disablePostAd'    => false,
+    'disableSidebarAd' => false,
+    'positionMode'     => 'default',
+    'positionUnit'     => 'percent',
+    'positionValue'    => 33.0,
+], 'missing post falls back cleanly to global default');
+
+$customResolved = hectv_ad_resolve_post_settings_from_raw(['unit' => 'percent', 'value' => 33], [
+    '_advads_ad_settings' => ['disable_ads' => 1],
+    '_hec_ad_disable_sidebar' => '1',
+    '_hec_ad_position_mode' => 'custom',
+    '_hec_ad_position_unit' => 'inches',
+    '_hec_ad_position_value' => '2.5',
+]);
+assert_eq($customResolved, [
+    'disablePostAd'    => true,
+    'disableSidebarAd' => true,
+    'positionMode'     => 'custom',
+    'positionUnit'     => 'inches',
+    'positionValue'    => 2.5,
+], 'per-post custom inches and disable flags override cleanly');
+
 echo "HEC ad-placements backend contract tests passed (11/11).\n";
