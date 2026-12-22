@@ -33,7 +33,7 @@ add_filter(
 			'magazine' => array( 'Magazine', 'magazines' ),
 			'event'    => array( 'Event', 'events' ),
 			'schedule' => array( 'Schedule', 'schedules' ),
-			'video'    => array( 'Video', 'videos' ),
+			'livevideos' => array( 'Video', 'videos' ),
 		);
 
 		if ( ! isset( $graphql_names[ $post_type ] ) ) {
@@ -102,8 +102,9 @@ add_action(
 				'graphql_single_name' => 'Schedule',
 				'graphql_plural_name' => 'schedules',
 			),
-			'video'    => array(
-				'label'               => 'Videos',
+			'livevideos' => array(
+				'label'               => 'Live Videos',
+				'menu_icon'           => 'dashicons-video-alt3',
 				'graphql_single_name' => 'Video',
 				'graphql_plural_name' => 'videos',
 			),
@@ -131,6 +132,7 @@ add_action(
 				$slug,
 				array(
 					'label'               => $cfg['label'],
+					'menu_icon'           => isset( $cfg['menu_icon'] ) ? $cfg['menu_icon'] : null,
 					'public'              => true,
 					'publicly_queryable'  => true,
 					'show_ui'             => true,
@@ -905,15 +907,33 @@ add_action(
 			array(
 				'type'    => 'HecTemporaryLink',
 				'resolve' => static function ( $source ) {
+					$url = hectv_gql_meta( $source, 'url', '' );
+					if ( ! is_string( $url ) || trim( $url ) === '' ) {
+						$url = hectv_gql_meta( $source, 'temp_url', null );
+					}
+					$raw_show_time = hectv_gql_meta( $source, 'show_time', '0' );
+					$show_time     = hectv_gql_bool( $raw_show_time ) ? '1' : null;
+					$banner_title  = hectv_gql_meta( $source, 'banner_title', '' );
+					if ( ! is_string( $banner_title ) || trim( $banner_title ) === '' ) {
+						$banner_title = 'Watch';
+					}
+					$banner_bg = hectv_gql_meta( $source, 'banner_background', '' );
+					if ( ! is_string( $banner_bg ) || trim( $banner_bg ) === '' ) {
+						$banner_bg = '#014a91';
+					}
+					$banner_fg = hectv_gql_meta( $source, 'banner_text_color', '' );
+					if ( ! is_string( $banner_fg ) || trim( $banner_fg ) === '' ) {
+						$banner_fg = '#ffffff';
+					}
 					return array(
-						'url'              => hectv_gql_meta( $source, 'temp_url', null ),
+						'url'              => $url,
 						'endDate'          => hectv_gql_meta( $source, 'end_date', null ),
 						'displayDate'      => hectv_gql_meta( $source, 'display_date', null ),
 						'startDate'        => hectv_gql_meta( $source, 'start_date', null ),
-						'showTime'         => hectv_gql_meta( $source, 'show_time', null ),
-						'bannerTitle'      => hectv_gql_meta( $source, 'banner_title', null ),
-						'bannerBackground' => hectv_gql_meta( $source, 'banner_background', null ),
-						'bannerTextColor'  => hectv_gql_meta( $source, 'banner_text_color', null ),
+						'showTime'         => $show_time,
+						'bannerTitle'      => $banner_title,
+						'bannerBackground' => $banner_bg,
+						'bannerTextColor'  => $banner_fg,
 					);
 				},
 			)
