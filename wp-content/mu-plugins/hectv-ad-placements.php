@@ -12,6 +12,9 @@
 if (!defined('HECTV_AD_DISCLOSURE_META_KEY')) {
     define('HECTV_AD_DISCLOSURE_META_KEY', '_hec_ad_disclosure_label');
 }
+if (!defined('HECTV_AD_NONE_CONFIRMED_META_KEY')) {
+    define('HECTV_AD_NONE_CONFIRMED_META_KEY', '_hec_ad_none_confirmed');
+}
 
 /**
  * Map GraphQL AdPlacementSlot enum values to Advanced Ads placement slugs.
@@ -102,6 +105,10 @@ function hectv_normalize_ad_creative($raw)
         return null;
     }
     if ($rawLabel === HECTV_AD_LABEL_NONE) {
+        // None is served only after the editor ticks the confirmation (#3153 c38622).
+        if (($raw['noneConfirmed'] ?? false) !== true) {
+            return null;
+        }
         $label = null;
     } elseif (in_array($rawLabel, hectv_ad_allowed_labels(), true)) {
         $label = $rawLabel;
@@ -272,6 +279,8 @@ function hectv_fetch_advanced_ads_creative_for_slot($slot, $slug)
         'alt'             => $alt,
         'targetUrl'       => $targetUrl,
         'label'           => $label,
+        'noneConfirmed'   => function_exists('get_post_meta')
+            && (string) get_post_meta($adId, HECTV_AD_NONE_CONFIRMED_META_KEY, true) === '1',
         'trackingEnabled' => false,
         'impressionId'    => null,
     ];
@@ -404,6 +413,12 @@ function hectv_render_ad_disclosure_meta_box($post)
             . htmlspecialchars($display, ENT_QUOTES, 'UTF-8') . '</option>';
     }
     echo '</select>';
+    $confirmed = $current === HECTV_AD_LABEL_NONE
+        && function_exists('get_post_meta')
+        && (string) get_post_meta($post->ID, HECTV_AD_NONE_CONFIRMED_META_KEY, true) === '1';
+    echo '<p style="margin-top:6px;">Required if you choose None (the ad stays hidden without it):<br>'
+        . '<label><input type="checkbox" name="hectv_ad_none_confirmed" value="1"' . ($confirmed ? ' checked="checked"' : '') . '> '
+        . 'This is an unpaid HEC house promo, or the banner itself says Advertisement or Sponsored.</label></p>';
     echo '<p class="description" style="margin-top:6px;">Ads should be clearly identifiable as ads. Keep a visible label for paid sponsorships. Choose None only for house promos, or when the banner itself says Advertisement or Sponsored.</p>';
 }
 
@@ -419,6 +434,14 @@ function hectv_save_ad_disclosure_meta_box($postId)
         return;
     }
     $val = isset($_POST['hectv_ad_disclosure_label']) ? trim((string) $_POST['hectv_ad_disclosure_label']) : '';
+    $confirmed = $val === HECTV_AD_LABEL_NONE
+        && isset($_POST['hectv_ad_none_confirmed'])
+        && $_POST['hectv_ad_none_confirmed'] === '1';
+    if ($confirmed) {
+        update_post_meta($postId, HECTV_AD_NONE_CONFIRMED_META_KEY, '1');
+    } else {
+        delete_post_meta($postId, HECTV_AD_NONE_CONFIRMED_META_KEY);
+    }
     if (in_array($val, hectv_ad_selectable_labels(), true)) {
         update_post_meta($postId, HECTV_AD_DISCLOSURE_META_KEY, $val);
     } else {
