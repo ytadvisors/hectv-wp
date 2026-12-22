@@ -56,7 +56,12 @@ foreach (['', null, 'Advertisement', 'Promo', 'Ad'] as $badLabel) {
     $res = hectv_normalize_ad_creative(array_merge($validBase, ['label' => $badLabel]));
     assert_eq($res, null, "invalid/missing label returns null");
 }
-$noneRes = hectv_normalize_ad_creative(array_merge($validBase, ['label' => 'None']));
+assert_eq(hectv_normalize_ad_creative(array_merge($validBase, ['label' => 'None'])), null, 'None without confirmation returns null');
+foreach ([false, null, '', '0', '1', 1] as $notConfirmed) {
+    $res = hectv_normalize_ad_creative(array_merge($validBase, ['label' => 'None', 'noneConfirmed' => $notConfirmed]));
+    assert_eq($res, null, 'None needs noneConfirmed to be exactly true');
+}
+$noneRes = hectv_normalize_ad_creative(array_merge($validBase, ['label' => 'None', 'noneConfirmed' => true]));
 assert_eq(is_array($noneRes), true, "explicit None label normalizes to valid creative");
 assert_eq($noneRes['label'], null, "explicit None label emits GraphQL label: null");
 
@@ -101,4 +106,63 @@ $muSrc = (string) file_get_contents(__DIR__ . '/../wp-content/mu-plugins/hectv-a
 assert_eq(preg_match('/[0-9a-f]{32}/i', $muSrc), 0, 'no hardcoded 32-hex license key in mu-plugin');
 assert_eq(strpos($muSrc, 'wp-admin'), false, 'no wp-admin URL in mu-plugin');
 
-echo "HEC ad-placements backend contract tests passed (11/11).\n";
+// 11. None confirmation: save, reload, render and serve through the real fetcher
+$metaStore = [];
+function get_post_meta($id, $key, $single = false) { return $GLOBALS['metaStore'][$id][$key] ?? ''; }
+function update_post_meta($id, $key, $value) { $GLOBALS['metaStore'][$id][$key] = $value; return true; }
+function delete_post_meta($id, $key) { unset($GLOBALS['metaStore'][$id][$key]); return true; }
+function wp_verify_nonce($nonce, $action) { return $nonce === 'good' && $action === 'hectv_ad_disclosure_save'; }
+function wp_get_attachment_image_src($id, $size) { return ['https://hec-wp-staging.ytadvisors.com/wp-content/uploads/ad.png', 300, 250]; }
+function wp_advads_get_placement($slug) {
+    return new class {
+        public function get_status() { return 'publish'; }
+        public function get_item_object() {
+            return new class {
+                public function get_id() { return 7; }
+                public function get_status() { return 'publish'; }
+                public function is_expired() { return false; }
+                public function get_image_id() { return 70; }
+                public function get_image_alt() { return 'Sponsor banner'; }
+                public function get_url() { return 'https://hecmedia.org/support/'; }
+            };
+        }
+    };
+}
+function save_disclosure(array $fields, string $nonce = 'good'): void {
+    $_POST = array_merge(['hectv_ad_disclosure_nonce' => $nonce], $fields);
+    hectv_save_ad_disclosure_meta_box(7);
+    $_POST = [];
+}
+function served_ad() { return hectv_resolve_ad_placements(['SIDEBAR_ABOVE_EDUCATORS'])[0]['ad']; }
+function rendered_box(): string {
+    ob_start();
+    hectv_render_ad_disclosure_meta_box((object) ['ID' => 7]);
+    return (string) ob_get_clean();
+}
+
+$tickText = 'This is an unpaid HEC house promo, or the banner itself says Advertisement or Sponsored.';
+assert_eq(substr_count(rendered_box(), $tickText), 1, 'editor sees the approved tick wording once');
+assert_eq(strpos(rendered_box(), 'checked="checked"'), false, 'new ad is never pre-ticked');
+
+save_disclosure(['hectv_ad_disclosure_label' => 'None']);
+assert_eq(served_ad(), null, 'None saved without the tick is not served');
+assert_eq(strpos(rendered_box(), 'checked="checked"'), false, 'None without the tick is not shown as ticked');
+
+save_disclosure(['hectv_ad_disclosure_label' => 'None', 'hectv_ad_none_confirmed' => '1']);
+$served = served_ad();
+assert_eq(is_array($served), true, 'None saved with the tick is served');
+assert_eq($served['label'], null, 'None saved with the tick emits label: null');
+assert_eq(array_key_exists('noneConfirmed', $served), false, 'confirmation is not exposed in the creative');
+assert_eq(substr_count(rendered_box(), 'checked="checked"'), 1, 'saved tick is shown when the ad is reopened');
+
+save_disclosure(['hectv_ad_disclosure_label' => 'Sponsored'], 'bad');
+assert_eq(served_ad()['label'], null, 'bad nonce changes nothing');
+
+save_disclosure(['hectv_ad_disclosure_label' => 'Sponsored', 'hectv_ad_none_confirmed' => '1']);
+assert_eq(served_ad()['label'], 'Sponsored', 'named label is served as before');
+assert_eq(get_post_meta(7, HECTV_AD_NONE_CONFIRMED_META_KEY, true), '', 'a tick sent with a named label is not stored');
+
+save_disclosure(['hectv_ad_disclosure_label' => 'None']);
+assert_eq(served_ad(), null, 'returning to None needs a fresh tick');
+
+echo "HEC ad-placements backend contract tests passed (12/12).\n";
