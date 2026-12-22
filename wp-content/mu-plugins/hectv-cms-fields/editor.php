@@ -21,16 +21,15 @@ define( 'HECTV_HOME_PAGE_ID', 31155 );
  *
  * Loading core's wp-hooks first lets us capture both registries around the ACF
  * script. ACF continues to use its private registry while WordPress retains its
- * own global registry. Scope this bridge to the Home editor so unrelated admin
- * screens keep their existing script graph.
+ * own global registry. Scope this bridge to post edit/new screens (post.php and post-new.php) so
+ * WordPress 6.6+/7.x core hooks (including applyFiltersAsync) are never
+ * clobbered by legacy ACF 5.6.9 while unrelated admin screens stay untouched.
  *
  * @param string $hook_suffix Current admin page hook.
  * @return void
  */
 function hectv_cms_bridge_legacy_acf_hooks( $hook_suffix ) {
-	$post_id = isset( $_GET['post'] ) ? absint( wp_unslash( $_GET['post'] ) ) : 0;
-
-	if ( $hook_suffix !== 'post.php' || $post_id !== HECTV_HOME_PAGE_ID ) {
+	if ( ! in_array( $hook_suffix, array( 'post.php', 'post-new.php' ), true ) ) {
 		return;
 	}
 
@@ -123,3 +122,50 @@ JS,
 }
 
 add_action( 'admin_enqueue_scripts', 'hectv_cms_bridge_legacy_acf_hooks', 100 );
+/**
+ * Default the Gutenberg split-view Meta Boxes drawer to open on post editors.
+ *
+ * WordPress 6.7+/7.x collapses the bottom Meta Boxes pane by default, which
+ * hides Post Details and Event Details behind a thin footer bar until toggled.
+ * Using core/preferences setDefaults() opens the pane at a balanced split
+ * height only when the user has not saved their own preference.
+ *
+ * @param string $hook_suffix Current admin page hook.
+ * @return void
+ */
+function hectv_cms_default_open_metabox_drawer( $hook_suffix ) {
+	if ( ! in_array( $hook_suffix, array( 'post.php', 'post-new.php' ), true ) ) {
+		return;
+	}
+
+	$scripts = wp_scripts();
+	if ( empty( $scripts->registered['wp-edit-post'] ) ) {
+		return;
+	}
+
+	wp_add_inline_script(
+		'wp-edit-post',
+		<<<'JS'
+(function (window) {
+	'use strict';
+	var wp = window.wp;
+	if (!wp || !wp.domReady || !wp.data) {
+		return;
+	}
+	wp.domReady(function () {
+		var dispatch = wp.data.dispatch && wp.data.dispatch('core/preferences');
+		if (!dispatch || typeof dispatch.setDefaults !== 'function') {
+			return;
+		}
+		dispatch.setDefaults('core/edit-post', {
+			metaBoxesMainIsOpen: true,
+			metaBoxesMainOpenHeight: 420
+		});
+	});
+}(window));
+JS,
+		'after'
+	);
+}
+
+add_action( 'admin_enqueue_scripts', 'hectv_cms_default_open_metabox_drawer', 110 );

@@ -298,12 +298,15 @@ function hectv_cms_normalize_local_group( array $group ) {
 		$group['show_in_rest'] = 0;
 	}
 
-	if ( isset( $group['title'] ) && $group['title'] === 'Post Details' ) {
+	if ( isset( $group['position'] ) && $group['position'] === 'acf_after_title' ) {
 		// Gutenberg's legacy-metabox compatibility layer renders the standard
 		// `normal` and `side` contexts, but it never runs ACF 5.6.9's custom
-		// `acf_after_title` context. Keep the canonical fields while moving this
-		// editor panel into the supported context so it is not dropped entirely.
+		// `acf_after_title` context. Move any `acf_after_title` panel (Post Details,
+		// Event Details, etc.) into `normal` so its fields are never dropped.
 		$group['position'] = 'normal';
+	}
+
+	if ( isset( $group['title'] ) && $group['title'] === 'Post Details' ) {
 		$group = hectv_cms_with_trending_controls( $group );
 		$group = hectv_cms_keep_video_id_fields_visible( $group );
 	}
