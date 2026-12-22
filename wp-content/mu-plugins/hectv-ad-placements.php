@@ -404,7 +404,7 @@ function hectv_render_ad_disclosure_meta_box($post)
             . htmlspecialchars($display, ENT_QUOTES, 'UTF-8') . '</option>';
     }
     echo '</select>';
-    echo '<p class="description" style="margin-top:6px;">Recommended: keep a visible disclosure label for paid sponsorships (FTC &amp; public-media best practice). Choose None only for house promos or when disclosure is inside the banner artwork.</p>';
+    echo '<p class="description" style="margin-top:6px;">Ads should be clearly identifiable as ads. Keep a visible label for paid sponsorships. Choose None only for house promos, or when the banner itself says Advertisement or Sponsored.</p>';
 }
 
 function hectv_save_ad_disclosure_meta_box($postId)
