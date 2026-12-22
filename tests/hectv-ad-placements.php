@@ -51,11 +51,14 @@ foreach ($emptyRows as $row) {
     assert_eq($row['ad'], null, "empty slot {$row['slot']} returns ad: null");
 }
 
-// 4. Amendment 1: missing or invalid label returns ad: null (no default 'Advertisement')
-foreach (['', 'Advertisement', 'Promo', 'Ad'] as $badLabel) {
+// 4. Missing or invalid label still fails closed (no default 'Advertisement'), while explicit 'None' emits label: null
+foreach (['', null, 'Advertisement', 'Promo', 'Ad'] as $badLabel) {
     $res = hectv_normalize_ad_creative(array_merge($validBase, ['label' => $badLabel]));
-    assert_eq($res, null, "invalid/missing label '{$badLabel}' returns null");
+    assert_eq($res, null, "invalid/missing label returns null");
 }
+$noneRes = hectv_normalize_ad_creative(array_merge($validBase, ['label' => 'None']));
+assert_eq(is_array($noneRes), true, "explicit None label normalizes to valid creative");
+assert_eq($noneRes['label'], null, "explicit None label emits GraphQL label: null");
 
 // 5. Amendment 2: missing or whitespace alt returns ad: null without error
 foreach (['', '   ', null] as $badAlt) {
@@ -98,4 +101,4 @@ $muSrc = (string) file_get_contents(__DIR__ . '/../wp-content/mu-plugins/hectv-a
 assert_eq(preg_match('/[0-9a-f]{32}/i', $muSrc), 0, 'no hardcoded 32-hex license key in mu-plugin');
 assert_eq(strpos($muSrc, 'wp-admin'), false, 'no wp-admin URL in mu-plugin');
 
-echo "HEC ad-placements backend contract tests passed (10/10).\n";
+echo "HEC ad-placements backend contract tests passed (11/11).\n";

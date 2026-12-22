@@ -5,7 +5,7 @@
  * Implements the locked WPGraphQL contract (#3153 c36946):
  *   enum AdPlacementSlot { SIDEBAR_ABOVE_EDUCATORS HOMEPAGE_AFTER_VIDEOS POST_VIDEO_UNDER_HERO }
  *   type AdPlacement { slot: AdPlacementSlot! ad: AdCreative }
- *   type AdCreative { id: ID! imageUrl: String! imageWidth: Int imageHeight: Int alt: String! targetUrl: String! label: String! impressionId: String }
+ *   type AdCreative { id: ID! imageUrl: String! imageWidth: Int imageHeight: Int alt: String! targetUrl: String! label: String impressionId: String }
  *   query adPlacements(slots: [AdPlacementSlot!]!): [AdPlacement!]!
  */
 
@@ -32,9 +32,18 @@ function hectv_ad_placement_slot_map()
  *
  * @return array<int, string>
  */
+if (!defined('HECTV_AD_LABEL_NONE')) {
+    define('HECTV_AD_LABEL_NONE', 'None');
+}
+
 function hectv_ad_allowed_labels()
 {
     return ['Sponsored', 'Underwriter', 'Supported'];
+}
+
+function hectv_ad_selectable_labels()
+{
+    return array_merge(hectv_ad_allowed_labels(), [HECTV_AD_LABEL_NONE]);
 }
 
 /**
@@ -87,12 +96,16 @@ function hectv_normalize_ad_creative($raw)
     $imageUrl = hectv_ad_validate_http_url($raw['imageUrl'] ?? null);
     $targetUrl = hectv_ad_validate_http_url($raw['targetUrl'] ?? null);
     $alt = isset($raw['alt']) && is_string($raw['alt']) ? trim($raw['alt']) : '';
-    $label = isset($raw['label']) && is_string($raw['label']) ? trim($raw['label']) : '';
+    $rawLabel = isset($raw['label']) && is_string($raw['label']) ? trim($raw['label']) : '';
 
     if ($id === '' || $imageUrl === null || $targetUrl === null || $alt === '') {
         return null;
     }
-    if (!in_array($label, hectv_ad_allowed_labels(), true)) {
+    if ($rawLabel === HECTV_AD_LABEL_NONE) {
+        $label = null;
+    } elseif (in_array($rawLabel, hectv_ad_allowed_labels(), true)) {
+        $label = $rawLabel;
+    } else {
         return null;
     }
 
@@ -317,7 +330,8 @@ function hectv_register_ad_placements_graphql()
                 'type' => ['non_null' => 'String'],
             ],
             'label' => [
-                'type' => ['non_null' => 'String'],
+                'type' => 'String',
+                'description' => 'Disclosure label (Sponsored, Underwriter, Supported), or null when explicitly set to None in WordPress.',
             ],
             'impressionId' => [
                 'type' => 'String',
@@ -381,12 +395,16 @@ function hectv_render_ad_disclosure_meta_box($post)
     echo '<p><label for="hectv_ad_disclosure_select">Select disclosure label (ad stays hidden until chosen):</label></p>';
     echo '<select id="hectv_ad_disclosure_select" name="hectv_ad_disclosure_label" style="width:100%;">';
     echo '<option value="">— Select label (required) —</option>';
-    foreach (hectv_ad_allowed_labels() as $label) {
+    foreach (hectv_ad_selectable_labels() as $label) {
         $selected = ($current === $label) ? ' selected="selected"' : '';
+        $display = ($label === HECTV_AD_LABEL_NONE)
+            ? 'None (no external label above ad)'
+            : $label;
         echo '<option value="' . htmlspecialchars($label, ENT_QUOTES, 'UTF-8') . '"' . $selected . '>'
-            . htmlspecialchars($label, ENT_QUOTES, 'UTF-8') . '</option>';
+            . htmlspecialchars($display, ENT_QUOTES, 'UTF-8') . '</option>';
     }
     echo '</select>';
+    echo '<p class="description" style="margin-top:6px;">Recommended: keep a visible disclosure label for paid sponsorships (FTC &amp; public-media best practice). Choose None only for house promos or when disclosure is inside the banner artwork.</p>';
 }
 
 function hectv_save_ad_disclosure_meta_box($postId)
@@ -401,7 +419,7 @@ function hectv_save_ad_disclosure_meta_box($postId)
         return;
     }
     $val = isset($_POST['hectv_ad_disclosure_label']) ? trim((string) $_POST['hectv_ad_disclosure_label']) : '';
-    if (in_array($val, hectv_ad_allowed_labels(), true)) {
+    if (in_array($val, hectv_ad_selectable_labels(), true)) {
         update_post_meta($postId, HECTV_AD_DISCLOSURE_META_KEY, $val);
     } else {
         delete_post_meta($postId, HECTV_AD_DISCLOSURE_META_KEY);
