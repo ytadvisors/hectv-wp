@@ -139,4 +139,21 @@ assert_eq($customResolved, [
     'positionValue'    => 2.5,
 ], 'per-post custom inches and disable flags override cleanly');
 
+// 13. Unknown unit falls back to percent: 33.0 (does not carry unknown numeric value)
+assert_eq(hectv_ad_normalize_position('paragraphs', 5), ['unit' => 'percent', 'value' => 33.0], 'unknown unit falls back to 33%');
+assert_eq(hectv_ad_normalize_position(null, 80), ['unit' => 'percent', 'value' => 33.0], 'null unit falls back to 33%');
+
+// 14. Non-array or unrelated _advads_ad_settings keys are handled defensively without throwing or clobbering
+$weirdAdvads = hectv_ad_resolve_post_settings_from_raw(['unit' => 'percent', 'value' => 33], [
+    '_advads_ad_settings' => 'opaque-future-format',
+    '_hec_ad_disable_post' => '0',
+]);
+assert_eq($weirdAdvads['disablePostAd'], false, 'non-array _advads_ad_settings handled safely');
+$unrelatedAdvads = hectv_ad_resolve_post_settings_from_raw(['unit' => 'percent', 'value' => 33], [
+    '_advads_ad_settings' => ['disable_ads' => 0, 'disable_the_content' => 1, 'future_flag' => 'keep'],
+    '_hec_ad_disable_post' => '1',
+]);
+assert_eq($unrelatedAdvads['disablePostAd'], true, 'HEC disable flag works independently without modifying plugin meta');
+assert_eq(strpos($muSrc, "update_post_meta(\$postId, '_advads_ad_settings'"), false, 'HEC metabox save never overwrites Advanced Ads private _advads_ad_settings');
+
 echo "HEC ad-placements backend contract tests passed (11/11).\n";

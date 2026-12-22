@@ -86,10 +86,14 @@ function hectv_build_ad_impression_id($adId, $placementId)
     }
     $adId = (int) $adId;
     $placementId = max(0, (int) $placementId);
-    if ($adId <= 0 || !class_exists('\\AdvancedAds\\Tracking\\Token')) {
+    if ($adId <= 0 || !class_exists('\\AdvancedAds\\Tracking\\Token') || !is_callable(['\\AdvancedAds\\Tracking\\Token', 'create'])) {
         return null;
     }
-    $token = \AdvancedAds\Tracking\Token::create($adId, $placementId);
+    try {
+        $token = \AdvancedAds\Tracking\Token::create($adId, $placementId);
+    } catch (\Throwable $e) {
+        return null;
+    }
     if (!is_string($token) || trim($token) === '') {
         return null;
     }
@@ -483,7 +487,7 @@ if (function_exists('add_action')) {
  *
  * Global option: `hectv_ad_blog_placement_defaults` => ['unit' => 'percent'|'inches', 'value' => float]
  * Per-post meta:
- *   - `_hec_ad_disable_post`    ('1'|'0')  — synced with Advanced Ads `_advads_ad_settings['disable_ads']`
+ *   - `_hec_ad_disable_post`    ('1'|'0')  — HEC-owned disable flag (defensively honors Advanced Ads `_advads_ad_settings['disable_ads']` read-only)
  *   - `_hec_ad_disable_sidebar` ('1'|'0')  — optional per-post sidebar suppression
  *   - `_hec_ad_position_mode`   ('default'|'custom')
  *   - `_hec_ad_position_unit`   ('percent'|'inches')
@@ -517,7 +521,10 @@ if (!defined('HECTV_AD_META_POS_VALUE')) {
  */
 function hectv_ad_normalize_position($unit, $value)
 {
-    $normUnit = ($unit === 'inches') ? 'inches' : 'percent';
+    if ($unit !== 'percent' && $unit !== 'inches') {
+        return ['unit' => 'percent', 'value' => 33.0];
+    }
+    $normUnit = $unit;
     if (!is_numeric($value)) {
         $normValue = ($normUnit === 'inches') ? 2.0 : 33.0;
     } else {
@@ -934,13 +941,9 @@ function hectv_save_post_ad_placement_meta_box($postId)
     update_post_meta($postId, HECTV_AD_META_DISABLE_POST, $disablePost);
     update_post_meta($postId, HECTV_AD_META_DISABLE_SIDEBAR, $disableSidebar);
 
-    // Keep Advanced Ads native _advads_ad_settings['disable_ads'] synced when our toggle changes.
-    $advads = get_post_meta($postId, '_advads_ad_settings', true);
-    if (!is_array($advads)) {
-        $advads = [];
-    }
-    $advads['disable_ads'] = ($disablePost === '1') ? 1 : 0;
-    update_post_meta($postId, '_advads_ad_settings', $advads);
+    // Intentionally do NOT write to Advanced Ads private `_advads_ad_settings` meta so future
+    // plugin updates or custom formats are never clobbered. Readers defensively honor EITHER
+    // `_hec_ad_disable_post` OR an array `_advads_ad_settings['disable_ads']`.
 
     $mode = (isset($_POST['hectv_ad_pos_mode']) && $_POST['hectv_ad_pos_mode'] === 'custom') ? 'custom' : 'default';
     update_post_meta($postId, HECTV_AD_META_POS_MODE, $mode);
