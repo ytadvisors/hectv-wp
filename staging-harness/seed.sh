@@ -2,6 +2,7 @@
 # Seeds the isolated HEC WPGraphQL staging harness (task #83360).
 # Deterministic fixtures only — NOT a production export.
 set -euo pipefail
+: "${HECTV_ADMIN_PASSWORD:?set HECTV_ADMIN_PASSWORD before seeding}"
 cd "$(dirname "$0")"
 
 # Pin modern supported WPGraphQL. Recorded in evidence deliverable.
@@ -39,7 +40,7 @@ if ! wpcli core is-installed 2>/dev/null; then
     --url="http://localhost:8092" \
     --title="HEC WPGraphQL Staging" \
     --admin_user="devadmin" \
-    --admin_password="devadmin" \
+    --admin_password="${HECTV_ADMIN_PASSWORD}" \
     --admin_email="dev@example.com" \
     --skip-email
 fi
