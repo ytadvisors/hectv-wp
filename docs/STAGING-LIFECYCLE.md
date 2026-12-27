@@ -15,7 +15,7 @@ Terraform is not an operational staging path and must not be applied.
 - The database and uploads are fixture-only named Docker volumes.
 - No production database export, AWS secret, payment key, or client content is
   loaded into the harness.
-- Local credentials are `devadmin / devadmin` and are never valid outside the
+- Local credentials are `devadmin` with the password set in `HECTV_ADMIN_PASSWORD` and are never valid outside the
   loopback harness.
 - Destroying the harness removes only local fixture containers and volumes.
 - A production deployment remains a separate, explicit, protected GitHub
@@ -50,7 +50,7 @@ by production without using production data.
 
 ## Admin acceptance test
 
-1. Sign in locally as `devadmin / devadmin`.
+1. Sign in locally as `devadmin` with the password set in `HECTV_ADMIN_PASSWORD`.
 2. Open `wp-admin/post.php?post=31155&action=edit`.
 3. Confirm the block editor remains active.
 4. Confirm the two seeded Required Posts rows render.

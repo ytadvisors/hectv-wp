@@ -67,3 +67,7 @@ docker compose up -d && ./seed.sh
 ## Relation to hecmedia `dev-infra/wordpress`
 
 The older core-only harness (`hecmedia/dev-infra/wordpress`, port 8091) remains for REST-focused app work. This harness (port 8092) is the WPGraphQL modernization target used by task #83360 evidence.
+
+## Passwords
+
+There are no default passwords. Set `MYSQL_PASSWORD` and `MYSQL_ROOT_PASSWORD` in `staging-harness/.env` (never commit it) and export `HECTV_ADMIN_PASSWORD` before running `seed.sh`.
