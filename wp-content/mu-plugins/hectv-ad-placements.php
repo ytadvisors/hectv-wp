@@ -820,7 +820,6 @@ function hectv_render_post_ad_placement_meta_box($post)
     $advads = get_post_meta($post->ID, '_advads_ad_settings', true);
     $advadsOff = is_array($advads) && !empty($advads['disable_ads']);
     $hecOff = get_post_meta($post->ID, HECTV_AD_META_DISABLE_POST, true) === '1';
-    $disablePost = $advadsOff || $hecOff;
     $disableSidebar = get_post_meta($post->ID, HECTV_AD_META_DISABLE_SIDEBAR, true) === '1';
 
     $mode = get_post_meta($post->ID, HECTV_AD_META_POS_MODE, true);
@@ -836,10 +835,13 @@ function hectv_render_post_ad_placement_meta_box($post)
     <div id="hec-post-ad-box" style="font-size:12px;">
         <p style="margin:0 0 8px;">
             <label>
-                <input type="checkbox" name="hectv_ad_disable_post" value="1" <?php checked($disablePost); ?> />
+                <input type="checkbox" name="hectv_ad_disable_post" value="1" <?php checked($hecOff); ?> />
                 <strong>Hide in-post / under-video ad</strong>
             </label>
         </p>
+        <?php if ($advadsOff) : ?>
+            <p class="description" style="margin:0 0 8px;font-size:11px;">Ads are also turned off for this post in Advanced Ads.</p>
+        <?php endif; ?>
         <p style="margin:0 0 12px;">
             <label>
                 <input type="checkbox" name="hectv_ad_disable_sidebar" value="1" <?php checked($disableSidebar); ?> />
