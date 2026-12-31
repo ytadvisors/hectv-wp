@@ -1,8 +1,9 @@
 # Licensed plugins absent from git are copied from this digest-pinned production image.
 FROM 850335719356.dkr.ecr.us-east-2.amazonaws.com/hectv-wp-production@sha256:f98c0f2a44c43bfd28cee60a20a56e6796c42d2f77ab04ddb5078c9156f68054 AS legacy-plugins
 
-# Paid Advanced Ads add-ons, kept out of git. Replace <digest> with the pushed image digest.
-FROM 850335719356.dkr.ecr.us-east-2.amazonaws.com/hectv-wp-production@sha256:<digest> AS ads-private
+# Paid Advanced Ads add-ons (Pro 3.0.15 + Tracking 4.0.0, Tracking installed inactive), kept out of git.
+# Verified ECR manifest digest from Yomi #1922 c56258 / Kit #3780 c56263 (config.digest sha256:c0892cc1...).
+FROM 850335719356.dkr.ecr.us-east-2.amazonaws.com/hectv-wp-production@sha256:af0303737854e2005f9daa3616f97f9270e1513e3fd71e91ee1f5cb9b9fa99e7 AS ads-private
 
 # Match the modern WPGraphQL version exercised by the staging harness. The
 # reviewed legacy image above contains WPGraphQL 0.4.0, which throws internal
