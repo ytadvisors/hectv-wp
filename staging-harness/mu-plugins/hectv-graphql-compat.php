@@ -50,7 +50,7 @@ add_filter(
 		// register its schema fields but will not resolve anonymous list/detail
 		// queries unless the post type is viewable. This staging-only bridge is
 		// the public content API used by hecmedia's magazine routes.
-		if ( $post_type === 'magazine' ) {
+		if ( in_array( $post_type, array( 'magazine', 'livevideos' ), true ) ) {
 			$args['public']             = true;
 			$args['publicly_queryable'] = true;
 		}
@@ -120,7 +120,7 @@ add_action(
 					$wp_post_types[ $slug ]->graphql_plural_name = $cfg['graphql_plural_name'];
 					$wp_post_types[ $slug ]->graphql_register_root_field      = true;
 					$wp_post_types[ $slug ]->graphql_register_root_connection = true;
-					if ( $slug === 'magazine' ) {
+					if ( in_array( $slug, array( 'magazine', 'livevideos' ), true ) ) {
 						$wp_post_types[ $slug ]->public             = true;
 						$wp_post_types[ $slug ]->publicly_queryable = true;
 					}
