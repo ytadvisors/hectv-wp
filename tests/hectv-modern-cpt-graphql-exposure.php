@@ -30,7 +30,7 @@ function taxonomy_exists() {
 }
 
 $wp_post_types = array();
-foreach ( array( 'magazine', 'event', 'schedule', 'video' ) as $post_type ) {
+foreach ( array( 'magazine', 'event', 'schedule', 'livevideos' ) as $post_type ) {
 	$wp_post_types[ $post_type ] = (object) array(
 		'show_in_graphql'     => false,
 		'graphql_single_name' => null,
@@ -81,6 +81,18 @@ if ( ! $magazine_args['public'] || ! $magazine_args['publicly_queryable'] ) {
 	exit( 1 );
 }
 
+$livevideo_args = $post_type_filters[0]['callback'](
+	array(
+		'public'             => false,
+		'publicly_queryable' => false,
+	),
+	'livevideos'
+);
+if ( ! $livevideo_args['public'] || ! $livevideo_args['publicly_queryable'] ) {
+	fwrite( STDERR, "Live video registration must be publicly queryable for anonymous GraphQL consumers.\n" );
+	exit( 1 );
+}
+
 $post_args = $post_type_filters[0]['callback']( array( 'public' => true ), 'post' );
 if ( $post_args !== array( 'public' => true ) ) {
 	fwrite( STDERR, "Unowned post-type registration arguments were modified.\n" );
@@ -120,7 +132,7 @@ $expected = array(
 	'magazine' => array( 'Magazine', 'magazines' ),
 	'event'    => array( 'Event', 'events' ),
 	'schedule' => array( 'Schedule', 'schedules' ),
-	'video'    => array( 'Video', 'videos' ),
+	'livevideos'    => array( 'Video', 'videos' ),
 );
 
 foreach ( $expected as $post_type => $names ) {
@@ -138,6 +150,15 @@ foreach ( $expected as $post_type => $names ) {
 
 if ( ! $wp_post_types['magazine']->public || ! $wp_post_types['magazine']->publicly_queryable ) {
 	fwrite( STDERR, "Existing magazine post types must be made publicly queryable.\n" );
+	exit( 1 );
+}
+
+// A private livevideos type registered by another loader must be made queryable.
+$wp_post_types['livevideos']->public             = false;
+$wp_post_types['livevideos']->publicly_queryable = false;
+$init_actions[0]['callback']();
+if ( ! $wp_post_types['livevideos']->public || ! $wp_post_types['livevideos']->publicly_queryable ) {
+	fwrite( STDERR, "Existing live video post types must be made publicly queryable.\n" );
 	exit( 1 );
 }
 
