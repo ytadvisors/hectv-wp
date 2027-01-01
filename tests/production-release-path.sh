@@ -135,5 +135,31 @@ if grep -Eq 'AWS_ACCESS_KEY_ID|AWS_SECRET_ACCESS_KEY' "$workflow"; then
   exit 1
 fi
 
+# Run the runtime safety filter taken from the release script, not a copy of it.
+runtime_filter="$(awk '
+  $0 == "jq -e \047" { buf = ""; on = 1; next }
+  on && /^\047 / { if (buf ~ /HECTV_DISABLE_PAYMENTS == "0"/) printf "%s", buf; on = 0; next }
+  on { buf = buf $0 "\n" }
+' "$release")"
+[[ -n "$runtime_filter" ]] || { echo "Runtime safety filter not found in $release" >&2; exit 1; }
+
+live_shaped='{"taskDefinition":{"family":"hectv-wp-production-rollback-pr34-safe","runtimePlatform":{"cpuArchitecture":"ARM64"},"containerDefinitions":[{"environment":[{"name":"HECTV_ENVIRONMENT","value":"production"},{"name":"DISABLE_WP_CRON","value":"0"},{"name":"HECTV_DISABLE_OUTBOUND","value":"0"},{"name":"HECTV_DISABLE_PAYMENTS","value":"0"}]}]}}'
+jq -e "$runtime_filter" <<<"$live_shaped" >/dev/null || { echo "Runtime safety filter rejected a valid task definition." >&2; exit 1; }
+
+for mutation in \
+  '.taskDefinition.family = "other-family"' \
+  '.taskDefinition.runtimePlatform.cpuArchitecture = "X86_64"' \
+  '.taskDefinition.containerDefinitions[0].environment[0].value = "staging"' \
+  '.taskDefinition.containerDefinitions[0].environment[1].value = "1"' \
+  '.taskDefinition.containerDefinitions[0].environment[2].value = "1"' \
+  '.taskDefinition.containerDefinitions[0].environment[3].value = "1"' \
+  'del(.taskDefinition.containerDefinitions[0].environment[3])'; do
+  invalid="$(jq "$mutation" <<<"$live_shaped")"
+  if jq -e "$runtime_filter" <<<"$invalid" >/dev/null; then
+    echo "Runtime safety filter accepted an invalid task definition: $mutation" >&2
+    exit 1
+  fi
+done
+
 bash -n "$release"
 echo "Production release path safety test passed."

@@ -260,9 +260,9 @@ jq -e --arg release_sha "$RELEASE_SHA" '
 }
 
 jq -e '
+  ([.taskDefinition.containerDefinitions[0].environment[] | {(.name):.value}] | add) as $env |
   (.taskDefinition.family | startswith("hectv-wp-production")) and
   .taskDefinition.runtimePlatform.cpuArchitecture == "ARM64" and
-  ([.taskDefinition.containerDefinitions[0].environment[] | {(.name):.value}] | add) as $env |
   $env.HECTV_ENVIRONMENT == "production" and
   $env.DISABLE_WP_CRON == "0" and
   $env.HECTV_DISABLE_OUTBOUND == "0" and
