@@ -559,4 +559,17 @@ $order_attaches = array_values(
 );
 expect_same( array(), $order_attaches, 'trending_order should be nested in Post Details fields, not double-attached.' );
 
+$event_normalized = hectv_cms_normalize_local_group(
+    array(
+        'key'      => 'group_5ab901dd85804',
+        'title'    => 'Event Details',
+        'position' => 'acf_after_title',
+        'fields'   => array(),
+    )
+);
+if ( ( $event_normalized['position'] ?? null ) !== 'normal' ) {
+    fwrite( STDERR, "FAIL Event Details acf_after_title should normalize to normal\n" );
+    exit( 1 );
+}
+
 echo "HEC CMS fields runtime contracts passed.\n";

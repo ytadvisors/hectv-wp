@@ -128,4 +128,20 @@ expect_true( strpos( $source, "array( 'staging', 'production' )" ) !== false, 'M
 expect_true( strpos( $source, 'is_file( $local_path )' ) !== false, 'Local staging media must take precedence.' );
 expect_true( strpos( $source, 'prd-hectv-wp-media.s3.us-east-2.amazonaws.com' ) !== false, 'Fallback must use the public media bucket.' );
 
+
+$slashed_input = addslashes(
+	'<!-- wp:image {"id":42,"sizeSlug":"large","linkDestination":"none"} -->' .
+	'<figure class="wp-block-image size-large"><img src="https://prod-wp.hectv.org/wp-content/uploads/2025/07/example.jpg" alt="" class="wp-image-42" width="1024" height="576" srcset="https://prod-wp.hectv.org/wp-content/uploads/2025/07/example.jpg 1024w" sizes="(max-width: 1024px) 100vw, 1024px"/></figure>' .
+	'<!-- /wp:image -->'
+);
+$slashed_out = stripslashes( hectv_public_media_prepare_editor_content_slashed( $slashed_input ) );
+if ( strpos( $slashed_out, 'srcset=' ) !== false || strpos( $slashed_out, 'prod-wp.hectv.org' ) !== false ) {
+	fwrite( STDERR, "FAIL: slashed content_save_pre did not clean rendered attributes or legacy origin: $slashed_out\n" );
+	exit( 1 );
+}
+if ( strpos( $slashed_out, 'wp-image-42' ) === false ) {
+	fwrite( STDERR, "FAIL: slashed content_save_pre dropped wp-image-42 class\n" );
+	exit( 1 );
+}
+
 echo "HEC staging media fallback contracts passed.\n";
